@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Cinema NEO — Проверка билета</title>
+<style>
+  :root{--bg:#02040a;--card:#071018;--glow:#00f0ff;--muted:#9fb0c0;--ok:#2de3a0;--bad:#ff6b6b}
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#01020a,#07101a);color:#eaf6ff;font-family:Inter,Arial,Helvetica,sans-serif}
+  .wrap{max-width:900px;margin:30px auto;padding:20px}
+  .panel{background:linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.004));border-radius:12px;padding:20px;border:1px solid rgba(255,255,255,0.03)}
+  h1{color:var(--glow);margin:0}
+  .status{margin-top:18px;padding:18px;border-radius:10px;text-align:center}
+  .ok{background:rgba(45,227,160,0.08);border:1px solid rgba(45,227,160,0.18);color:var(--ok)}
+  .bad{background:rgba(255,107,107,0.08);border:1px solid rgba(255,107,107,0.18);color:var(--bad)}
+  .muted{color:var(--muted)}
+  textarea,input{width:100%;padding:10px;border-radius:8px;background:transparent;border:1px solid rgba(255,255,255,0.04);color:#eaf6ff}
+  .back{margin-top:12px;display:flex;justify-content:space-between;gap:8px}
+  button{padding:10px 14px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:#eaf6ff;cursor:pointer}
+  .btnPrimary{background:linear-gradient(90deg,var(--glow),#7c3cff);border:none;color:#021018}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="panel">
+      <h1>Cinema NEO — Проверка билета</h1>
+      <p class="muted" style="margin-top:8px">Если ты попал сюда по ссылке из QR — проверка выполнится автоматически. Или вставь строку TICKET:... в поле ниже и нажми «Проверить».</p>
+
+      <div id="resultArea"></div>
+
+      <div style="margin-top:12px">
+        <textarea id="inputTicket" placeholder="Вставь TICKET:... или полную ссылку с ?scan=" style="height:86px"></textarea>
+        <div class="back">
+          <button id="checkBtn" class="btnPrimary">Проверить</button>
+          <div style="display:flex;gap:8px">
+            <button id="listBtn">Показать выданные (локально)</button>
+            <button id="homeBtn">На главную</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div style="text-align:center;margin-top:12px;color:var(--muted)">© Cinema NEO — демо</div>
+  </div>
+
+<script>
+const SECRET = 'neo-demo-secret-2025'; // must match index.html for demo
+function getIssued(){ return JSON.parse(localStorage.getItem('issuedTickets') || '[]'); }
+async function sha256hex(str){ const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)); return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join(''); }
+
+function showStatus(ok, title, subtitle){
+  const area = document.getElementById('resultArea'); area.innerHTML = '';
+  const div = document.createElement('div'); div.className = 'status ' + (ok? 'ok':'bad');
+  div.innerHTML = `<div style="font-size:22px;font-weight:700">${ok? '✅ ' + title : '❌ ' + title}</div><div class="muted" style="margin-top:8px">${subtitle}</div>`;
+  area.appendChild(div);
+}
+
+async function checkTicketString(input){
+  let s = input.trim();
+  try{
+    const u = new URL(s);
+    const q = u.searchParams.get('scan');
+    if(q) s = decodeURIComponent(q);
+  }catch(e){}
+  if(!s.startsWith('TICKET:')){ showStatus(false,'Неверный формат','Ожидается строка, начинающаяся с TICKET:'); return; }
+  const parts = s.slice(7).split('|');
+  const id = parts[0]; const sig = parts[1];
+  const issued = getIssued();
+  const found = issued.find(x=>x.id === id);
+  if(!found){ showStatus(false,'Билет не найден','Возможно фейковый или был создан на другом устройстве'); return; }
+  // recompute signature
+  const recompute = await sha256hex(found.id + JSON.stringify({id:found.id, film:found.film, seats:found.seats, ts:found.ts}) + SECRET);
+  if(recompute === found.sig){
+    showStatus(true,'Билет действителен', `Фильм: ${found.film}; Места: ${found.seats.join(', ')}`);
+  } else {
+    showStatus(false,'Подпись не совпадает','Билет недействителен');
+  }
+}
+
+/* auto-check from URL ?scan=... */
+(function autoCheck(){
+  const params = new URLSearchParams(location.search);
+  const scan = params.get('scan');
+  if(scan){
+    document.getElementById('inputTicket').value = scan;
+    checkTicketString(scan);
+  }
+})();
+
+document.getElementById('checkBtn').addEventListener('click', ()=> {
+  const v = document.getElementById('inputTicket').value.trim();
+  if(!v){ alert('Вставь строку TICKET:... или ссылку с ?scan=...'); return; }
+  checkTicketString(v);
+});
+
+document.getElementById('listBtn').addEventListener('click', ()=> {
+  const arr = getIssued();
+  if(arr.length === 0){ alert('Пока нет выданных билетов'); return; }
+  alert(arr.map(x=>`${x.id} — ${x.film} — ${x.seats.join(', ')}`).join('\\n'));
+});
+
+document.getElementById('homeBtn').addEventListener('click', ()=> {
+  // try to go to index.html in same folder
+  const base = location.href.split('?')[0].replace(/check\.html$/,'index.html');
+  location.href = base;
+});
+</script>
+</body>
+</html>
